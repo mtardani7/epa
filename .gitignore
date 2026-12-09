@@ -56,6 +56,7 @@ secrets/
 # Deployment-only compose and container configuration
 /docker-compose.production.yml
 /docker/
+/proxy/
 
 # Logs, temporary files, and OS/editor metadata
 *.log
