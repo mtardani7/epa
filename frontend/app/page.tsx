@@ -7,13 +7,13 @@ import { Activity, ArrowDownUp, ArrowRight, BarChart3, Check, ChevronDown, Clipb
 const API = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000').replace(/\/$/, '');
 const BASE_PATH = (process.env.NEXT_PUBLIC_BASE_PATH || '').replace(/\/$/, '');
 const LOGO_SRC = `${BASE_PATH}/pt-rapid-plast-indonesia.png`;
-type Test = { id: number; name: string; description?: string | null; starts_at?: string | null; ends_at?: string | null; status?: 'inactive' | 'active'; questions_count?: number; attempts_count?: number; latest_attempt?: string | null; questions?: Question[]; created_at?: string };
+type Test = { id: number; name: string; description?: string | null; duration_minutes?: number | null; status?: 'inactive' | 'active'; questions_count?: number; attempts_count?: number; latest_attempt?: string | null; questions?: Question[]; created_at?: string };
 type Choice = { id: number; question_id: number; text: string; is_correct: boolean; position: number };
 type Question = { id: number; test_id: number; prompt: string; answer: string | null; points?: number; choices?: Choice[]; media_url?: string | null; media_type?: 'image' | 'video' | null };
 type AppUser = { id: number; name: string; email: string; role: 'admin' | 'employee' };
-type EmployeeTest = { id: number; name: string; description?: string | null; starts_at?: string | null; ends_at?: string | null; questions_count: number; latest_attempt?: string | null };
+type EmployeeTest = { id: number; name: string; description?: string | null; duration_minutes?: number | null; questions_count: number; latest_attempt?: string | null };
 type AttemptQuestion = { id: number; prompt: string; points: number; position?: number; media_url?: string | null; media_type?: string | null; choices: Array<{id:number;text:string;is_correct?:boolean}>; is_correct?: boolean; points_awarded?: number; selected_choice_id?: number | null; selected_choice_text?: string | null; answer_text?: string | null; correct_answer?: string };
-type Attempt = { id: number; status: string; test: {id:number;name:string;description?:string|null}; score: number|null; max_score: number|null; questions: AttemptQuestion[] };
+type Attempt = { id: number; status: string; duration_minutes?: number|null; expires_at?: string|null; test: {id:number;name:string;description?:string|null}; score: number|null; max_score: number|null; questions: AttemptQuestion[] };
 type AttemptRow = {id:number;status:string;score:number;max_score:number;submitted_at:string|null;in_progress_attempt?:number|null;correct_answers_count:number;incorrect_answers_count:number;employee:{id:number;name:string;email:string};test:{id:number;name:string}};
 type PageInfo = { current_page: number; last_page: number; total: number };
 type Confirmation = { message: string; actionLabel: string; onConfirm: () => Promise<void> };
@@ -30,19 +30,19 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return response.json();
 }
 
-function toLocalDateTime(value?: string | null): string {
-  if (!value) return '';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+function durationLabel(minutes?: number | null): string {
+  if (!minutes) return 'Tanpa batas waktu';
+  const hours = Math.floor(minutes / 60);
+  const remaining = minutes % 60;
+  return [hours ? `${hours} jam` : '', remaining ? `${remaining} menit` : ''].filter(Boolean).join(' ');
 }
 
-function scheduleLabel(startsAt?: string | null, endsAt?: string | null): string {
-  const format = (value: string) => new Date(value).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
-  if (startsAt && endsAt) return `${format(startsAt)} – ${format(endsAt)}`;
-  if (startsAt) return `Mulai ${format(startsAt)}`;
-  if (endsAt) return `Sampai ${format(endsAt)}`;
-  return 'Tanpa batas waktu';
+function countdownLabel(seconds: number): string {
+  const safe = Math.max(0, seconds);
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  const remaining = safe % 60;
+  return [hours, minutes, remaining].map(value => String(value).padStart(2, '0')).join(':');
 }
 
 function AdminHome({ user, onLogout }: { user: AppUser; onLogout: () => void }) {
@@ -122,7 +122,7 @@ function AdminHome({ user, onLogout }: { user: AppUser; onLogout: () => void }) 
         <section className="panel"><div className="panel-top"><div><h2>Your assessments <span className="result-count">{pageInfo.total}</span></h2><p>Manage question sets for your performance reviews.</p></div><div className="panel-tools"><label className="search-box"><Search size={16}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search assessments..."/></label><button className="filter-button" onClick={() => toast('Daftar diurutkan berdasarkan nama.')}><ArrowDownUp size={15}/> Sort <ChevronDown size={14}/></button><button className="square-button" aria-label="Opsi tampilan"><MoreHorizontal size={18}/></button></div></div>
           {error && <div className="error-banner"><span>{error}</span><button onClick={() => setError('')} aria-label="Tutup"><X size={16}/></button></div>}
           <div className="table-wrap"><table><thead><tr><th>ASSESSMENT NAME</th><th>QUESTIONS</th><th>LAST UPDATED</th><th>STATUS</th><th/></tr></thead><tbody>
-            {loading ? <tr><td colSpan={5} className="empty-row">Loading assessments...</td></tr> : filtered.length === 0 ? <tr><td colSpan={5} className="empty-row"><div className="empty-icon"><FileQuestion size={21}/></div><b>{query ? 'No assessments found' : 'Your library is ready'}</b><span>{query ? 'Try another search term.' : 'Create your first assessment to get started.'}</span>{!query && <button className="text-button" onClick={() => setTestModal(null)}><Plus size={15}/> Create an assessment</button>}</td></tr> : filtered.map((test, index) => <tr key={test.id} className="test-row"><td><button className="name-cell" onClick={() => void loadDetail(test.id)}><span className={`test-icon icon-${index % 3}`}><ClipboardList size={17}/></span><span><b>{test.name}</b><small>{test.description || 'Performance assessment'}</small>{(test.starts_at || test.ends_at) && <small className="schedule-row">Jadwal: {scheduleLabel(test.starts_at, test.ends_at)}</small>}</span></button></td><td><span className="question-count">{String(test.questions_count || 0).padStart(2, '0')} <small>questions</small></span></td><td><span className="updated">{test.created_at ? new Date(test.created_at).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Just now'}</span></td><td><button type="button" className={`test-status-switch ${test.status === 'active' ? 'is-active' : ''}`} aria-pressed={test.status === 'active'} aria-label={test.status === 'active' ? `Nonaktifkan ${test.name}` : `Aktifkan ${test.name}`} onClick={() => updateTestStatus(test)}><span className="switch-track"><i/></span><span>{test.status === 'active' ? 'Aktif' : 'Nonaktif'}</span></button></td><td><div className="row-actions"><button aria-label="Kelola pertanyaan" title="Kelola pertanyaan" onClick={() => void loadDetail(test.id)}><ArrowRight size={16}/></button><button aria-label="Edit tes" title="Edit tes" onClick={() => setTestModal(test)}><Pencil size={15}/></button><button aria-label="Hapus tes" title="Hapus tes" onClick={() => void deleteTest(test)}><Trash2 size={15}/></button></div></td></tr>)}
+            {loading ? <tr><td colSpan={5} className="empty-row">Loading assessments...</td></tr> : filtered.length === 0 ? <tr><td colSpan={5} className="empty-row"><div className="empty-icon"><FileQuestion size={21}/></div><b>{query ? 'No assessments found' : 'Your library is ready'}</b><span>{query ? 'Try another search term.' : 'Create your first assessment to get started.'}</span>{!query && <button className="text-button" onClick={() => setTestModal(null)}><Plus size={15}/> Create an assessment</button>}</td></tr> : filtered.map((test, index) => <tr key={test.id} className="test-row"><td><button className="name-cell" onClick={() => void loadDetail(test.id)}><span className={`test-icon icon-${index % 3}`}><ClipboardList size={17}/></span><span><b>{test.name}</b><small>{test.description || 'Performance assessment'}</small>{test.duration_minutes && <small className="duration-label">Batas waktu: {durationLabel(test.duration_minutes)}</small>}</span></button></td><td><span className="question-count">{String(test.questions_count || 0).padStart(2, '0')} <small>questions</small></span></td><td><span className="updated">{test.created_at ? new Date(test.created_at).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Just now'}</span></td><td><button type="button" className={`test-status-switch ${test.status === 'active' ? 'is-active' : ''}`} aria-pressed={test.status === 'active'} aria-label={test.status === 'active' ? `Nonaktifkan ${test.name}` : `Aktifkan ${test.name}`} onClick={() => updateTestStatus(test)}><span className="switch-track"><i/></span><span>{test.status === 'active' ? 'Aktif' : 'Nonaktif'}</span></button></td><td><div className="row-actions"><button aria-label="Kelola pertanyaan" title="Kelola pertanyaan" onClick={() => void loadDetail(test.id)}><ArrowRight size={16}/></button><button aria-label="Edit tes" title="Edit tes" onClick={() => setTestModal(test)}><Pencil size={15}/></button><button aria-label="Hapus tes" title="Hapus tes" onClick={() => void deleteTest(test)}><Trash2 size={15}/></button></div></td></tr>)}
           </tbody></table></div><div className="panel-footer"><span>Showing <b>{pageInfo.total ? (pageInfo.current_page - 1) * 50 + 1 : 0}–{Math.min(pageInfo.current_page * 50, pageInfo.total)}</b> of <b>{pageInfo.total}</b> assessments</span><div><button disabled={pageInfo.current_page <= 1} onClick={() => void loadTests(pageInfo.current_page - 1)}>← Previous</button><button disabled={pageInfo.current_page >= pageInfo.last_page} onClick={() => void loadTests(pageInfo.current_page + 1)}>Next →</button></div></div>
         </section><footer className="page-footer"><span>© 2026 PT Rapid Plast Indonesia <i>·</i> Employee Performance Assessment</span><span><a href="#">Privacy</a><a href="#">Terms</a><span>Made with care <b>♥</b></span></span></footer>
         </> : activeSection === 'resets' ? <AdminResults/> : activeSection === 'results' ? <AdminScoreResults/> : <>
@@ -141,10 +141,12 @@ function AdminHome({ user, onLogout }: { user: AppUser; onLogout: () => void }) 
 
 function Stat({ label, value, foot, icon, tone }: { label: string; value: string; foot: string; icon: React.ReactNode; tone: string }) { return <div className="stat-card"><div className="stat-top"><span>{label}</span><i className={`stat-icon ${tone}`}>{icon}</i></div><strong>{value}</strong><small>{foot}</small></div>; }
 
-function TestForm({ initial, onClose, onSave }: { initial: Test | null; onClose: () => void; onSave: (data: {name:string;description:string;starts_at:string|null;ends_at:string|null}) => Promise<void> }) {
-  const [name, setName] = useState(initial?.name || ''); const [description, setDescription] = useState(initial?.description || ''); const [startsAt,setStartsAt]=useState(toLocalDateTime(initial?.starts_at)); const [endsAt,setEndsAt]=useState(toLocalDateTime(initial?.ends_at)); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
-  async function submit(e: React.FormEvent) { e.preventDefault(); setBusy(true); setError(''); try { await onSave({ name, description, starts_at: startsAt ? new Date(startsAt).toISOString() : null, ends_at: endsAt ? new Date(endsAt).toISOString() : null }); } catch (x) { setError(x instanceof Error ? x.message : 'Save failed'); } finally { setBusy(false); } }
-  return <div className="overlay" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><form className="modal" onSubmit={submit}><div className="modal-head"><div><div className="eyebrow">ASSESSMENT LIBRARY</div><h2>{initial ? 'Edit assessment' : 'Create assessment'}</h2><p>Atur nama, deskripsi, dan jadwal tes.</p></div><button type="button" className="icon-button" onClick={onClose}><X size={19}/></button></div><label className="field-label">Nama tes <span>*</span><input required maxLength={150} value={name} onChange={e => setName(e.target.value)} placeholder="Contoh: Evaluasi tengah tahun"/></label><label className="field-label">Deskripsi <small>OPSIONAL</small><textarea rows={3} maxLength={1000} value={description} onChange={e => setDescription(e.target.value)} placeholder="Keterangan tes"/></label><div className="schedule-fields"><label className="field-label">Waktu mulai <small>OPSIONAL</small><input type="datetime-local" value={startsAt} onChange={e=>setStartsAt(e.target.value)}/></label><label className="field-label">Waktu selesai <small>OPSIONAL</small><input type="datetime-local" min={startsAt||undefined} value={endsAt} onChange={e=>setEndsAt(e.target.value)}/></label></div><p className="schedule-hint">Kosongkan waktu mulai atau selesai untuk membuat jadwal terbuka pada sisi tersebut.</p>{error && <div className="form-error">{error}</div>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Batal</button><button className="primary-button" disabled={busy}>{busy ? 'Menyimpan…' : initial ? 'Simpan perubahan' : 'Buat tes'}</button></div></form></div>;
+function TestForm({ initial, onClose, onSave }: { initial: Test | null; onClose: () => void; onSave: (data: {name:string;description:string;duration_minutes:number|null}) => Promise<void> }) {
+  const initialDuration = initial?.duration_minutes;
+  const useHours = Boolean(initialDuration && initialDuration % 60 === 0);
+  const [name, setName] = useState(initial?.name || ''); const [description, setDescription] = useState(initial?.description || ''); const [durationValue,setDurationValue]=useState(initialDuration ? String(useHours ? initialDuration / 60 : initialDuration) : ''); const [durationUnit,setDurationUnit]=useState<'minutes'|'hours'>(useHours ? 'hours' : 'minutes'); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
+  async function submit(e: React.FormEvent) { e.preventDefault(); setBusy(true); setError(''); try { await onSave({ name, description, duration_minutes: durationValue ? Number(durationValue) * (durationUnit === 'hours' ? 60 : 1) : null }); } catch (x) { setError(x instanceof Error ? x.message : 'Save failed'); } finally { setBusy(false); } }
+  return <div className="overlay" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><form className="modal" onSubmit={submit}><div className="modal-head"><div><div className="eyebrow">ASSESSMENT LIBRARY</div><h2>{initial ? 'Edit assessment' : 'Create assessment'}</h2><p>Atur nama, deskripsi, dan batas waktu pengerjaan.</p></div><button type="button" className="icon-button" onClick={onClose}><X size={19}/></button></div><label className="field-label">Nama tes <span>*</span><input required maxLength={150} value={name} onChange={e => setName(e.target.value)} placeholder="Contoh: Evaluasi tengah tahun"/></label><label className="field-label">Deskripsi <small>OPSIONAL</small><textarea rows={3} maxLength={1000} value={description} onChange={e => setDescription(e.target.value)} placeholder="Keterangan tes"/></label><div className="duration-fields"><label className="field-label">Batas pengerjaan <small>OPSIONAL</small><input type="number" min="1" max={durationUnit === 'hours' ? 24 : 1440} value={durationValue} onChange={e=>setDurationValue(e.target.value)} placeholder="Tanpa batas"/></label><label className="field-label">Satuan<select value={durationUnit} onChange={e=>setDurationUnit(e.target.value as 'minutes'|'hours')}><option value="minutes">Menit</option><option value="hours">Jam</option></select></label></div><p className="duration-hint">Kosongkan untuk tes tanpa batas waktu. Perubahan durasi berlaku untuk percobaan berikutnya.</p>{error && <div className="form-error">{error}</div>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={onClose}>Batal</button><button className="primary-button" disabled={busy}>{busy ? 'Menyimpan…' : initial ? 'Simpan perubahan' : 'Buat tes'}</button></div></form></div>;
 }
 
 function QuestionForm({ initial, onClose, onSave }: { initial: Question | null; onClose: () => void; onSave: (data: { prompt: string; answer: string; media: File | null; choices: Array<{ id?: number; text: string; is_correct: boolean }>; clearChoices: boolean }) => Promise<void> }) {
@@ -232,6 +234,12 @@ function EmployeeHome({ user, onLogout }: { user: AppUser; onLogout: () => void 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const [clockNow, setClockNow] = useState(Date.now());
+  const timeoutSubmitted = useRef<number | null>(null);
+  const submittingAttempt = useRef<number | null>(null);
+  const remainingSeconds = attempt?.status === 'in_progress' && attempt.expires_at
+    ? Math.ceil((new Date(attempt.expires_at).getTime() - clockNow) / 1000)
+    : null;
 
   const loadTests = useCallback(async () => {
     setLoading(true);
@@ -241,6 +249,18 @@ function EmployeeHome({ user, onLogout }: { user: AppUser; onLogout: () => void 
   }, []);
   useEffect(() => { void loadTests(); }, [loadTests]);
   useEffect(() => {
+    if (!attempt || attempt.status !== 'in_progress' || !attempt.expires_at) return;
+    const timer = window.setInterval(() => setClockNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [attempt?.id, attempt?.status, attempt?.expires_at]);
+  useEffect(() => {
+    if (!attempt || attempt.status !== 'in_progress' || remainingSeconds === null || remainingSeconds > 0 || timeoutSubmitted.current === attempt.id) return;
+    timeoutSubmitted.current = attempt.id;
+    setConfirmation(null);
+    setError('Waktu habis. Jawaban yang sudah terisi sedang dikirim.');
+    void submitAnswers();
+  }, [attempt, remainingSeconds]);
+  useEffect(() => {
     if (!attempt || attempt.status !== 'in_progress') return;
     let stopped = false;
     const refreshAttempt = async () => {
@@ -249,7 +269,8 @@ function EmployeeHome({ user, onLogout }: { user: AppUser; onLogout: () => void 
         if (stopped) return;
         const questionsChanged = JSON.stringify(attempt.questions) !== JSON.stringify(result.data.questions);
         const testChanged = JSON.stringify(attempt.test) !== JSON.stringify(result.data.test);
-        if (questionsChanged || testChanged) {
+        const statusChanged = attempt.status !== result.data.status;
+        if (questionsChanged || testChanged || statusChanged) {
           if (questionsChanged) {
             setAnswers({});
             setError('Admin memperbarui pertanyaan. Tampilan tes sudah diperbarui; silakan periksa kembali jawaban Anda.');
@@ -264,12 +285,13 @@ function EmployeeHome({ user, onLogout }: { user: AppUser; onLogout: () => void 
 
   async function start(test: EmployeeTest) {
     setBusy(true); setError('');
-    try { const result = await request<{data:Attempt}>(`/employee/tests/${test.id}/attempts`, { method: 'POST' }); setAttempt(result.data); setAnswers({}); }
+    try { const result = await request<{data:Attempt}>(`/employee/tests/${test.id}/attempts`, { method: 'POST' }); timeoutSubmitted.current = null; setAttempt(result.data); setClockNow(Date.now()); setAnswers({}); }
     catch (e) { setError(e instanceof Error ? e.message : 'Tidak dapat memulai tes.'); }
     finally { setBusy(false); }
   }
   function submitAttempt() {
     if (!attempt) return;
+    if (remainingSeconds !== null && remainingSeconds <= 0) { void submitAnswers(); return; }
     const incomplete = attempt.questions.some(q => answers[q.id] === undefined || answers[q.id] === '');
     if (incomplete) { setError('Jawab semua pertanyaan sebelum mengirim.'); return; }
     setConfirmation({ message: 'Kirim jawaban sekarang? Jawaban tidak dapat diubah setelah dikirim.', actionLabel: 'Kirim jawaban', onConfirm: submitAnswers });
@@ -277,17 +299,19 @@ function EmployeeHome({ user, onLogout }: { user: AppUser; onLogout: () => void 
 
   async function submitAnswers() {
     if (!attempt) return;
+    if (submittingAttempt.current === attempt.id) return;
+    submittingAttempt.current = attempt.id;
     setBusy(true); setError('');
-    const payload = attempt.questions.map(q => q.choices.length
+    const payload = attempt.questions.filter(q => answers[q.id] !== undefined && answers[q.id] !== '').map(q => q.choices.length
       ? { question_id: q.id, choice_id: Number(answers[q.id]) }
       : { question_id: q.id, answer_text: String(answers[q.id]) });
     try { const result = await request<{data:Attempt}>(`/employee/attempts/${attempt.id}/submit`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({answers: payload}) }); setAttempt(result.data); await loadTests(); }
     catch (e) { setError(e instanceof Error ? e.message : 'Gagal mengirim jawaban.'); }
-    finally { setBusy(false); }
+    finally { submittingAttempt.current = null; setBusy(false); }
   }
 
   return <main className="employee-shell"><header className="employee-topbar"><a className="brand" href="#"><Image className="brand-logo" src={LOGO_SRC} alt="Logo PT Rapid Plast Indonesia" width={38} height={38} priority unoptimized/><span className="brand-copy">EPA<small>PT RAPID PLAST INDONESIA</small></span></a><div className="top-actions"><span className="role-pill employee-role">KARYAWAN</span><ProfileMenu user={user} onLogout={onLogout}/></div></header>
-    <section className="employee-content">{!attempt ? <><div className="eyebrow">PENGEMBANGAN KINERJA</div><h1>Tes untuk Anda</h1><p className="employee-intro">Pilih tes yang tersedia. Jawaban Anda disimpan saat dikirim.</p>{error && <div className="error-banner">{error}</div>}{loading ? <div className="employee-empty">Memuat daftar tes…</div> : tests.length === 0 ? <div className="employee-empty"><ClipboardList size={25}/><b>Tidak ada tes yang perlu dikerjakan</b><span>Tes yang sudah selesai disembunyikan. Hubungi admin jika perlu mengulang tes.</span></div> : <div className="employee-test-list">{tests.map(test => <article className="employee-test-card" key={test.id}><span className="test-icon icon-0"><ClipboardList size={19}/></span><div className="employee-test-copy"><h2>{test.name}</h2><p>{test.description || 'Assessment kinerja'} · {test.questions_count} pertanyaan</p>{(test.starts_at || test.ends_at) && <small className="schedule-row">Jadwal: {scheduleLabel(test.starts_at, test.ends_at)}</small>}{test.latest_attempt === 'submitted' && <small className="completed-note">Selesai · Hubungi admin jika perlu mengulang tes</small>}</div><button className="primary-button" disabled={busy || test.latest_attempt === 'submitted'} onClick={() => void start(test)}><Play size={15}/> {test.latest_attempt === 'submitted' ? 'Selesai' : test.latest_attempt === 'in_progress' ? 'Lanjutkan tes' : 'Mulai tes'}</button></article>)}</div>}</> : <><button className="back-button" onClick={() => { setAttempt(null); setAnswers({}); setError(''); }}>← Kembali ke daftar tes</button><div className="eyebrow">{attempt.status === 'submitted' ? 'HASIL PENILAIAN' : 'SEDANG MENGERJAKAN'}</div><h1>{attempt.test.name}</h1><p className="employee-intro">{attempt.status === 'submitted' ? 'Jawaban dan hasil tes Anda.' : `${attempt.questions.length} pertanyaan · Setiap jawaban benar mendapat poin sesuai bobot.`}</p>{error && <div className="error-banner">{error}</div>}
+    <section className="employee-content">{!attempt ? <><div className="eyebrow">PENGEMBANGAN KINERJA</div><h1>Tes untuk Anda</h1><p className="employee-intro">Pilih tes yang tersedia. Jawaban Anda disimpan saat dikirim.</p>{error && <div className="error-banner">{error}</div>}{loading ? <div className="employee-empty">Memuat daftar tes…</div> : tests.length === 0 ? <div className="employee-empty"><ClipboardList size={25}/><b>Tidak ada tes yang perlu dikerjakan</b><span>Tes yang sudah selesai disembunyikan. Hubungi admin jika perlu mengulang tes.</span></div> : <div className="employee-test-list">{tests.map(test => <article className="employee-test-card" key={test.id}><span className="test-icon icon-0"><ClipboardList size={19}/></span><div className="employee-test-copy"><h2>{test.name}</h2><p>{test.description || 'Assessment kinerja'} · {test.questions_count} pertanyaan</p>{test.duration_minutes && <small className="duration-label">Batas waktu: {durationLabel(test.duration_minutes)}</small>}{test.latest_attempt === 'submitted' && <small className="completed-note">Selesai · Hubungi admin jika perlu mengulang tes</small>}</div><button className="primary-button" disabled={busy || test.latest_attempt === 'submitted'} onClick={() => void start(test)}><Play size={15}/> {test.latest_attempt === 'submitted' ? 'Selesai' : test.latest_attempt === 'in_progress' ? 'Lanjutkan tes' : 'Mulai tes'}</button></article>)}</div>}</> : <><button className="back-button" onClick={() => { setAttempt(null); setAnswers({}); setError(''); }}>← Kembali ke daftar tes</button><div className="eyebrow">{attempt.status === 'submitted' ? 'HASIL PENILAIAN' : 'SEDANG MENGERJAKAN'}</div><h1>{attempt.test.name}</h1><p className="employee-intro">{attempt.status === 'submitted' ? 'Jawaban dan hasil tes Anda.' : `${attempt.questions.length} pertanyaan · Setiap jawaban benar mendapat poin sesuai bobot.`}</p>{attempt.status === 'in_progress' && remainingSeconds !== null && <div className={`assessment-timer ${remainingSeconds <= 60 ? 'timer-warning' : ''}`}><span>Batas pengerjaan</span><strong>{countdownLabel(remainingSeconds)}</strong></div>}{error && <div className="error-banner">{error}</div>}
       {attempt.status === 'submitted' ? <><div className="score-card"><span><Trophy size={22}/></span><div><small>SKOR AKHIR</small><strong>{attempt.score} <i>/</i> {attempt.max_score}</strong></div><b>{attempt.max_score ? Math.round((Number(attempt.score) / Number(attempt.max_score)) * 100) : 0}%</b></div><div className="employee-question-list">{attempt.questions.map((q, index) => <article className="employee-question-card" key={q.id}><div className="question-card-top"><span className="question-number">{String(index + 1).padStart(2, '0')}</span><span className={q.is_correct ? 'answer-result correct' : 'answer-result incorrect'}>{q.is_correct ? 'Benar' : 'Belum tepat'} · {q.points_awarded}/{q.points} poin</span></div><h3>{q.prompt}</h3><p>Jawaban Anda: <b>{q.selected_choice_text || q.answer_text || '—'}</b></p><p>Jawaban benar: <b>{q.correct_answer}</b></p></article>)}</div></> : <><div className="progress-line"><span>{Object.keys(answers).filter(id => answers[Number(id)] !== '').length} dari {attempt.questions.length} dijawab</span><div><i style={{width:`${attempt.questions.length ? Object.keys(answers).length / attempt.questions.length * 100 : 0}%`}}/></div></div><div className="employee-question-list">{attempt.questions.map((q, index) => <article className="employee-question-card" key={q.id}><div className="question-card-top"><span className="question-number">{String(index + 1).padStart(2, '0')}</span><span className="points-label">{q.points} poin</span></div><h3>{q.prompt}</h3>{q.media_url && <a className="media-link" href={`${API}${q.media_url}`} target="_blank" rel="noreferrer">{q.media_type === 'video' ? 'Lihat video' : 'Lihat gambar'}</a>}{q.choices.length ? <div className="employee-choices">{q.choices.map(choice => <label className={answers[q.id] === choice.id ? 'employee-choice selected' : 'employee-choice'} key={choice.id}><input type="radio" name={`question-${q.id}`} checked={answers[q.id] === choice.id} onChange={() => setAnswers(current => ({...current, [q.id]: choice.id}))}/><span>{choice.text}</span></label>)}</div> : <textarea className="employee-text-answer" rows={2} value={String(answers[q.id] || '')} onChange={e => setAnswers(current => ({...current, [q.id]: e.target.value}))} placeholder="Tulis jawaban Anda…"/>}</article>)}</div><div className="submit-row"><span>Pastikan semua jawaban sudah benar sebelum dikirim.</span><button className="primary-button" disabled={busy} onClick={() => void submitAttempt()}>{busy ? 'Mengirim...' : 'Kirim jawaban'}</button></div></>}
     </>}</section>{confirmation && <ConfirmationModal confirmation={confirmation} onClose={() => setConfirmation(null)}/>}</main>;
 }

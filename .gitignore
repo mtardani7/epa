@@ -23,6 +23,10 @@ secrets/
 /frontend/.next/
 /frontend/out/
 /frontend/next-env.d.ts
+**/coverage/
+**/.cache/
+**/dist/
+**/build/
 
 # Laravel runtime files
 /backend/bootstrap/cache/*.php
@@ -46,6 +50,12 @@ secrets/
 *.sqlite3
 /data/
 /backups/
+/tmp/
+/temp/
+
+# Deployment-only compose and container configuration
+/docker-compose.production.yml
+/docker/
 
 # Logs, temporary files, and OS/editor metadata
 *.log

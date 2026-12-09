@@ -8,18 +8,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class AssessmentTest extends Model
 {
     protected $table = 'tests';
-    protected $fillable = ['name', 'description', 'status', 'starts_at', 'ends_at'];
+    protected $fillable = ['name', 'description', 'status', 'duration_minutes'];
 
     protected function casts(): array
     {
-        return ['starts_at' => 'datetime', 'ends_at' => 'datetime'];
-    }
-
-    public function isAvailableAt(?\Illuminate\Support\Carbon $time = null): bool
-    {
-        $time ??= now();
-        return (!$this->starts_at || $this->starts_at->lte($time))
-            && (!$this->ends_at || $this->ends_at->gte($time));
+        return ['duration_minutes' => 'integer'];
     }
 
     public function questions(): HasMany

@@ -62,7 +62,7 @@ Autentikasi memakai token acak 256-bit dalam cookie `HttpOnly`, `SameSite=Strict
 ## Catatan versi awal
 
 - CRUD tes: tambah, lihat, ubah, hapus.
-- Jadwal pengerjaan opsional per tes: admin dapat mengatur waktu mulai dan selesai melalui form tes; karyawan hanya dapat memulai tes pada rentang waktu tersebut dan dapat melanjutkan tes yang sudah dimulai.
+- Batas durasi opsional per tes: admin dapat mengatur waktu dalam menit atau jam (maksimal 24 jam). Hitung mundur dimulai saat percobaan dimulai; batas waktu ditegakkan oleh server dan jawaban yang telah diisi dikirim saat waktu habis. Perubahan durasi berlaku untuk percobaan berikutnya.
 - CRUD pertanyaan per tes: teks pertanyaan, jawaban, dan satu media opsional (gambar/video).
 - Pilihan ganda dapat berisi 2–20 opsi yang bisa ditambah, diedit, dihapus, dan diurutkan; satu opsi ditandai sebagai jawaban benar. Mode jawaban teks tetap tersedia.
 - Admin mengaktifkan atau menonaktifkan tes setelah pertanyaan selesai. Karyawan hanya melihat tes yang aktif, mengerjakannya, lalu melihat skor dan ulasan jawaban.

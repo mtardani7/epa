@@ -111,12 +111,16 @@
 .test-status-switch.is-active .switch-track i{transform:translateX(12px)}
 .status-active{background:#eaf7f1;color:#348b67}
 .status-active i{background:#4caf83}
-.schedule-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.schedule-fields .field-label{min-width:0}
-.schedule-fields input{width:100%;box-sizing:border-box}
-.schedule-hint{margin:-6px 0 14px;color:#8e8d9d;font-size:10px;line-height:1.5}
-.schedule-row{display:block;margin-top:4px;color:#8e8d9d;font-size:9px;line-height:1.45;white-space:normal}
-@media(max-width:560px){.schedule-fields{grid-template-columns:1fr}}
+.duration-fields{display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:12px}
+.duration-fields .field-label{min-width:0}
+.duration-fields input,.duration-fields select{width:100%;box-sizing:border-box}
+.duration-hint{margin:-6px 0 14px;color:#8e8d9d;font-size:10px;line-height:1.5}
+.duration-label{display:block;margin-top:4px;color:#8e8d9d;font-size:9px;line-height:1.45;white-space:normal}
+.assessment-timer{display:flex;align-items:center;justify-content:space-between;margin:0 0 18px;padding:12px 15px;border:1px solid #e9e6ff;border-radius:9px;background:#f8f7ff;color:#6359ae}
+.assessment-timer span{font-size:11px;font-weight:600}
+.assessment-timer strong{font-size:18px;font-variant-numeric:tabular-nums;letter-spacing:1px}
+.assessment-timer.timer-warning{border-color:#f2c8cd;background:#fff3f4;color:#a10d25}
+@media(max-width:560px){.duration-fields{grid-template-columns:minmax(0,1fr) 105px}}
 @media(max-width:760px){.nav-item:not(.active){display:flex;justify-content:center;font-size:0;padding:12px}.nav-item:not(.active) svg{width:20px;height:20px}.nav-button{flex-shrink:0}.people-panel .employee-create-form{padding:0 17px 4px}.people-panel .employee-admin-list{margin:0 17px 17px}}
 
 /* Rapid Plast brand palette */

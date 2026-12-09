@@ -42,7 +42,6 @@ class AdminAttemptController extends Controller
                 ->where('test_id', $test->id)->max('id');
             abort_unless((int) $latestAttemptId === (int) $lockedAttempt->id, 409, 'Muat ulang halaman dan pilih percobaan terbaru.');
             abort_unless($test->status === config('epa.tests.active'), 409, 'Aktifkan tes terlebih dahulu sebelum memberikan percobaan ulang.');
-            abort_unless($test->isAvailableAt(), 409, 'Tes belum berada dalam jadwal pengerjaan.');
             $questionCount = $test->questions()->count();
             abort_if($questionCount === 0 || $questionCount > config('epa.max_questions_per_test'), 409, 'Tes belum memiliki jumlah pertanyaan yang valid.');
 
@@ -57,6 +56,8 @@ class AdminAttemptController extends Controller
             $newAttempt = AssessmentAttempt::create([
                 'employee_id' => $lockedAttempt->employee_id,
                 'test_id' => $test->id,
+                'duration_minutes' => $test->duration_minutes,
+                'started_at' => now(),
             ]);
             $questions = $test->questions()->with('choices')->orderBy('position')->orderBy('id')->get();
             foreach ($questions as $question) {

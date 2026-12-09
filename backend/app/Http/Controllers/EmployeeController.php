@@ -17,18 +17,9 @@ class EmployeeController extends Controller
     {
         $employeeId = $request->user()->id;
         $tests = AssessmentTest::query()->where('status', config('epa.tests.active'))
-            ->where(function ($query) use ($employeeId) {
-                $query->whereHas('attempts', fn ($attempts) => $attempts
-                    ->where('employee_id', $employeeId)
-                    ->where('status', config('epa.attempts.in_progress')))
-                    ->orWhere(function ($available) use ($employeeId) {
-                        $available->whereDoesntHave('attempts', fn ($attempts) => $attempts
-                            ->where('employee_id', $employeeId)
-                            ->where('status', config('epa.attempts.submitted')))
-                            ->where(fn ($window) => $window->whereNull('starts_at')->orWhere('starts_at', '<=', now()))
-                            ->where(fn ($window) => $window->whereNull('ends_at')->orWhere('ends_at', '>=', now()));
-                    });
-            })
+            ->whereDoesntHave('attempts', fn ($attempts) => $attempts
+                ->where('employee_id', $employeeId)
+                ->where('status', config('epa.attempts.submitted')))
             ->select('tests.*')
             ->selectSub(AssessmentAttempt::query()->select('status')->whereColumn('test_id', 'tests.id')
                 ->where('employee_id', $employeeId)->orderByDesc('id')->limit(1), 'latest_attempt')
@@ -44,7 +35,6 @@ class EmployeeController extends Controller
             $attempt = AssessmentAttempt::query()->where('employee_id', $request->user()->id)
                 ->where('test_id', $lockedTest->id)->where('status', config('epa.attempts.in_progress'))->lockForUpdate()->first();
             if ($attempt) return $attempt;
-            abort_unless($lockedTest->isAvailableAt(), 409, 'Tes belum berada dalam jadwal pengerjaan.');
             $questionCount = $lockedTest->questions()->count();
             abort_if($questionCount === 0 || $questionCount > config('epa.max_questions_per_test'), 409, 'Tes belum memiliki jumlah pertanyaan yang valid untuk penilaian 100 poin.');
             if (!$lockedTest->attempts()->exists()) {
@@ -56,7 +46,12 @@ class EmployeeController extends Controller
                 409,
                 'Tes ini sudah selesai. Hubungi admin untuk meminta percobaan ulang.'
             );
-            $attempt = AssessmentAttempt::create(['employee_id' => $request->user()->id, 'test_id' => $lockedTest->id]);
+            $attempt = AssessmentAttempt::create([
+                'employee_id' => $request->user()->id,
+                'test_id' => $lockedTest->id,
+                'duration_minutes' => $lockedTest->duration_minutes,
+                'started_at' => now(),
+            ]);
             $questions = $lockedTest->questions()->with('choices')->orderBy('position')->orderBy('id')->get();
             foreach ($questions as $question) {
                 $attempt->answers()->create([
@@ -79,7 +74,7 @@ class EmployeeController extends Controller
     {
         abort_unless($attempt->employee_id === $request->user()->id, 404);
         $data = $request->validate([
-            'answers' => ['required', 'array', 'min:1', 'max:'.config('epa.max_questions_per_test')],
+            'answers' => ['required', 'array', 'max:'.config('epa.max_questions_per_test')],
             'answers.*.question_id' => ['required', 'integer'],
             'answers.*.choice_id' => ['nullable', 'integer'],
             'answers.*.answer_text' => ['nullable', 'string', 'max:'.config('epa.max_answer_length')],
@@ -94,7 +89,9 @@ class EmployeeController extends Controller
 
             $questionAnswers = $locked->answers()->orderBy('id')->lockForUpdate()->get();
             $submitted = collect($data['answers'])->keyBy('question_id');
-            if ($submitted->count() !== count($data['answers']) || $submitted->count() !== $questionAnswers->count()) {
+            $expired = $locked->duration_minutes !== null
+                && $locked->started_at->copy()->addMinutes($locked->duration_minutes)->lte(now());
+            if ($submitted->count() !== count($data['answers']) || (!$expired && $submitted->count() !== $questionAnswers->count())) {
                 throw ValidationException::withMessages(['answers' => 'Jawab setiap pertanyaan satu kali sebelum mengirim.']);
             }
 
@@ -103,18 +100,20 @@ class EmployeeController extends Controller
             foreach ($questionAnswers as $answer) {
                 $question = $answer->question_snapshot;
                 $input = $submitted->get($question['id']);
-                if (!$input) throw ValidationException::withMessages(['answers' => 'Ada pertanyaan yang belum dijawab.']);
                 $maxScore += (int) $question['points'];
                 $choiceId = $input['choice_id'] ?? null;
+                $choice = null;
                 $correct = false;
                 $answerText = $input['answer_text'] ?? null;
+                if (!$input && !$expired) throw ValidationException::withMessages(['answers' => 'Jawab setiap pertanyaan sebelum waktu habis.']);
 
-                if (!empty($question['choices'])) {
+                if ($input && !empty($question['choices'])) {
                     $choice = collect($question['choices'])->firstWhere('id', (int) $choiceId);
-                    if (!$choice) throw ValidationException::withMessages(['answers' => 'Pilihan jawaban tidak sesuai dengan pertanyaan.']);
-                    $correct = $choice['is_correct'];
-                } else {
-                    if (trim((string) $answerText) === '') throw ValidationException::withMessages(['answers' => 'Jawaban tidak boleh kosong.']);
+                    if (!$choice && !$expired) throw ValidationException::withMessages(['answers' => 'Pilihan jawaban tidak sesuai dengan pertanyaan.']);
+                    $correct = (bool) ($choice['is_correct'] ?? false);
+                    if (!$choice) $choiceId = null;
+                } elseif ($input) {
+                    if (trim((string) $answerText) === '' && !$expired) throw ValidationException::withMessages(['answers' => 'Jawaban tidak boleh kosong.']);
                     $correct = mb_strtolower(preg_replace('/\s+/u', ' ', trim((string) $answerText))) === mb_strtolower(preg_replace('/\s+/u', ' ', trim((string) $question['answer'])));
                 }
 
@@ -141,6 +140,8 @@ class EmployeeController extends Controller
         $data = [
             'id' => $attempt->id,
             'status' => $attempt->status,
+            'duration_minutes' => $attempt->duration_minutes,
+            'expires_at' => $attempt->duration_minutes === null ? null : $attempt->started_at->copy()->addMinutes($attempt->duration_minutes),
             'test' => ['id' => $attempt->test->id, 'name' => $attempt->test->name, 'description' => $attempt->test->description],
             'score' => $includeReview ? $attempt->score : null,
             'max_score' => $includeReview ? $attempt->max_score : null,

@@ -13,7 +13,6 @@ return new class extends Migration {
             $table->timestampTz('ends_at')->nullable();
             $table->index(['status', 'starts_at', 'ends_at'], 'tests_schedule_window_idx');
         });
-
         DB::statement('ALTER TABLE tests ADD CONSTRAINT tests_schedule_order_check CHECK (starts_at IS NULL OR ends_at IS NULL OR ends_at > starts_at)');
     }
 

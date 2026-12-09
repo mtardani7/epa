@@ -8,8 +8,6 @@ use App\Services\QuestionPointAllocator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Carbon;
-use Illuminate\Validation\ValidationException;
 
 class TestController extends Controller
 {
@@ -49,13 +47,8 @@ class TestController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:150'],
             'description' => ['nullable', 'string', 'max:1000'],
-            'starts_at' => ['sometimes', 'nullable', 'date'],
-            'ends_at' => ['sometimes', 'nullable', 'date'],
+            'duration_minutes' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:1440'],
         ]);
-        if (!empty($data['starts_at']) && !empty($data['ends_at'])
-            && Carbon::parse($data['ends_at'])->lessThanOrEqualTo(Carbon::parse($data['starts_at']))) {
-            throw ValidationException::withMessages(['ends_at' => 'Waktu selesai harus setelah waktu mulai.']);
-        }
         return $data;
     }
 
